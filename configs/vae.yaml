@@ -1,0 +1,52 @@
+# Variational autoencoder. Notes: docs/vae.md
+#
+#   train:   genmnist fit     --config configs/vae.yaml
+#   sample:  genmnist predict --config configs/vae.yaml --ckpt_path runs/vae/version_0/checkpoints/last.ckpt
+
+seed_everything: 0
+
+model:
+  class_path: genmnist.models.VAE
+  init_args:
+    beta: 1.0          # weight on the KL term; 1 is the standard VAE
+    lr: 1.0e-3
+    net:
+      class_path: genmnist.nn.ConvVAENet
+      init_args:
+        latent_dim: 32
+        width: 32      # channels after the first conv; doubles at each downsampling
+
+data:
+  data_dir: data
+  batch_size: 128
+  num_workers: 4
+  val_size: 5000           # held out from the 60,000 training images
+  num_samples: 10000       # how many images `predict` generates
+  sample_batch_size: 500
+
+trainer:
+  max_epochs: 30
+  accelerator: auto
+  devices: 1
+  precision: 32-true
+  log_every_n_steps: 50
+  logger:
+    class_path: lightning.pytorch.loggers.TensorBoardLogger
+    init_args:
+      save_dir: runs
+      name: vae
+  callbacks:
+    - class_path: lightning.pytorch.callbacks.ModelCheckpoint
+      init_args:
+        monitor: val/loss
+        mode: min
+        save_top_k: 1
+        save_last: true
+        filename: best
+    - class_path: genmnist.callbacks.SampleGrid
+      init_args:
+        num_samples: 64
+        every_n_epochs: 5
+    - class_path: genmnist.callbacks.SampleWriter
+      init_args:
+        output_dir: outputs/vae

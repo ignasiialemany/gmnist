@@ -1,0 +1,12 @@
+# downloaded dataset, training runs, generated samples
+/data/
+/runs/
+/outputs/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/

@@ -1,0 +1,102 @@
+# generative-mnist
+
+Generative modelling methods on MNIST, each implemented from scratch in plain PyTorch
+and trained through one command-line interface, so that the methods can be read,
+swapped and compared side by side.
+
+The aim is understanding rather than state-of-the-art samples: each method's math lives
+in one file, next to a note that derives it and maps every equation to its code.
+
+## Methods
+
+| Method | Status | Code | Notes |
+| --- | --- | --- | --- |
+| Variational autoencoder | done | [`models/vae.py`](src/genmnist/models/vae.py) | [`docs/vae.md`](docs/vae.md) |
+| Diffusion (DDPM, with DDIM sampling) | planned | | |
+| Flow matching | planned | | |
+| Normalizing flow (RealNVP) | planned | | |
+
+A shared evaluation (Fréchet distance in the feature space of a small MNIST classifier,
+digit coverage, sampling cost, likelihoods) is planned once all four methods are in.
+
+## Samples
+
+| VAE |
+| --- |
+| ![VAE samples](docs/images/vae.png) |
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
+
+```bash
+uv sync
+```
+
+MNIST is downloaded into `data/` the first time anything runs.
+
+## Usage
+
+Each method has one self-contained config in `configs/`. To change a hyperparameter,
+edit the YAML file.
+
+```bash
+# train
+uv run genmnist fit --config configs/vae.yaml
+
+# watch losses and sample grids
+uv run tensorboard --logdir runs
+
+# generate 10,000 samples from a trained checkpoint
+uv run genmnist predict --config configs/vae.yaml \
+    --ckpt_path runs/vae/version_0/checkpoints/last.ckpt
+```
+
+Where things end up:
+
+- `runs/<method>/version_N/`: TensorBoard logs, the resolved config, checkpoints
+  (`last.ckpt` and `best.ckpt`), and a PNG sample grid every few epochs in `samples/`.
+- `outputs/<method>/`: what `predict` writes. `grid.png` is for looking at;
+  `samples.pt` holds all generated images as a `uint8` tensor.
+
+## How the repo is organised
+
+```
+src/genmnist/
+  data/        MNIST datamodule: images in [0, 1], padded to 32x32, same for every model
+  models/      one LightningModule per method
+    base.py      GenerativeModel: the shared train/val/optimiser code
+    vae.py
+  nn/          plain torch networks, with no Lightning in them
+  callbacks.py sample grids during training, sample files at inference
+  cli.py       the `genmnist` command (LightningCLI)
+configs/       one YAML per method
+docs/          one note per method
+tests/
+```
+
+Every method subclasses `GenerativeModel` and implements two functions:
+
+```python
+def loss(self, x):
+    """x: real images in [0, 1], shape (B, 1, 32, 32). Returns (scalar loss, metrics to log)."""
+
+
+def sample(self, n):
+    """Returns n generated images in [0, 1], shape (n, 1, 32, 32)."""
+```
+
+The base class turns those into training, validation, test and predict steps. A
+method's network is passed to its constructor, so the config decides which network a
+method uses. Adding a method means one file in `models/`, one YAML in `configs/`, and
+nothing else.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+The suite runs on CPU in a few seconds. It checks the data contract, that every model's
+`loss` and `sample` meet the interface above, and that every config in `configs/` can
+train a batch.

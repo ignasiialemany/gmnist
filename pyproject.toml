@@ -1,0 +1,46 @@
+[project]
+name = "genmnist"
+version = "0.1.0"
+description = "Generative modelling methods on MNIST, implemented from scratch: VAE, normalizing flow, diffusion, flow matching."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "torch",
+    "torchvision",
+    "lightning",
+    "jsonargparse[signatures]",
+    "tensorboard",
+]
+
+[project.scripts]
+genmnist = "genmnist.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/genmnist"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore:.*does not have many workers.*",
+    "ignore:.*GPU available but not used.*",
+    "ignore:.*LightningCLI's args parameter.*",
+    "ignore:.*Couldn't infer the batch indices.*",
+]

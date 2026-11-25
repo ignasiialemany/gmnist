@@ -1,0 +1,64 @@
+"""The contract every generative model must meet, checked on small untrained networks."""
+
+import pytest
+import torch
+
+from genmnist.data import IMAGE_SHAPE
+from genmnist.models import VAE, GenerativeModel
+from genmnist.nn import ConvVAENet
+
+
+def make_vae() -> VAE:
+    return VAE(net=ConvVAENet(latent_dim=8, width=8))
+
+
+MODEL_FACTORIES = {"vae": make_vae}
+
+
+@pytest.fixture(params=MODEL_FACTORIES)
+def model(request) -> GenerativeModel:
+    torch.manual_seed(0)
+    return MODEL_FACTORIES[request.param]()
+
+
+@pytest.fixture
+def images() -> torch.Tensor:
+    return torch.rand(4, *IMAGE_SHAPE, generator=torch.Generator().manual_seed(0))
+
+
+def test_loss_is_a_finite_scalar_with_gradients(model, images):
+    loss, metrics = model.loss(images)
+    assert loss.shape == ()
+    assert torch.isfinite(loss)
+    assert all(torch.isfinite(v) for v in metrics.values())
+    loss.backward()
+    grads = [p.grad for p in model.parameters() if p.requires_grad]
+    assert all(g is not None and torch.isfinite(g).all() for g in grads)
+
+
+def test_sample_returns_images_in_unit_range(model):
+    samples = model.eval().sample(5)
+    assert samples.shape == (5, *IMAGE_SHAPE)
+    assert samples.min() >= 0.0 and samples.max() <= 1.0
+    assert not samples.requires_grad
+
+
+def test_vae_metrics_are_consistent_with_the_loss(images):
+    torch.manual_seed(0)
+    model = make_vae()
+    model.beta = 4.0
+    loss, m = model.loss(images)
+    # loss = reconstruction + beta * KL, while the reported ELBO always uses beta = 1.
+    assert torch.allclose(loss, m["recon"] + 4.0 * m["kl"])
+    assert torch.allclose(m["elbo"], -(m["recon"] + m["kl"]))
+    assert m["kl"] >= 0
+
+
+def test_vae_kl_is_zero_when_the_encoder_outputs_the_prior(images):
+    model = make_vae()
+    # Zero the encoder's last layer, so it outputs mean 0 and log-variance 0: exactly N(0, I).
+    last = model.net.encoder[-1]
+    torch.nn.init.zeros_(last.weight)
+    torch.nn.init.zeros_(last.bias)
+    _, m = model.loss(images)
+    assert m["kl"].abs() < 1e-6
