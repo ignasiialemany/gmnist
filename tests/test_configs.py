@@ -6,12 +6,14 @@ from pathlib import Path
 import lightning as L
 import pytest
 import torch
+from lightning.pytorch.callbacks import EMAWeightAveraging
+from lightning.pytorch.loggers import TensorBoardLogger
 
-from genmnist.callbacks import SampleWriter
+from genmnist.callbacks import SampleGrid, SampleWriter
 from genmnist.cli import main
 from genmnist.data import IMAGE_SHAPE, MNISTDataModule
-from genmnist.models import VAE
-from genmnist.nn import ConvVAENet
+from genmnist.models import DDPM, VAE
+from genmnist.nn import ConvVAENet, UNet
 
 CONFIGS = sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml"))
 
@@ -49,3 +51,35 @@ def test_predict_writes_samples_and_grid(tmp_path, data_dir):
     assert samples.shape == (25, *IMAGE_SHAPE)
     assert samples.dtype == torch.uint8
     assert (tmp_path / "grid.png").exists()
+
+
+def run_two_batches(model, callbacks, tmp_path, data_dir) -> Path:
+    """Train for one tiny epoch with a logger, and return the run folder."""
+    dm = MNISTDataModule(data_dir=data_dir, num_workers=0, batch_size=8)
+    trainer = L.Trainer(
+        accelerator="cpu",
+        max_epochs=1,
+        limit_train_batches=2,
+        limit_val_batches=1,
+        num_sanity_val_steps=0,
+        logger=TensorBoardLogger(tmp_path, name="run"),
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+        callbacks=callbacks,
+    )
+    trainer.fit(model, datamodule=dm)
+    return Path(trainer.log_dir)
+
+
+def test_sample_grid_writes_one_png_per_epoch(tmp_path, data_dir):
+    model = VAE(net=ConvVAENet(latent_dim=8, width=8))
+    run_dir = run_two_batches(model, [SampleGrid(num_samples=4)], tmp_path, data_dir)
+    assert [p.name for p in (run_dir / "samples").iterdir()] == ["epoch_001.png"]
+
+
+def test_sample_grid_writes_raw_and_ema_grids_when_weights_are_averaged(tmp_path, data_dir):
+    model = DDPM(net=UNet(channels=8, num_res_blocks=1), timesteps=20, sample_steps=2)
+    callbacks = [EMAWeightAveraging(decay=0.9, use_buffers=False), SampleGrid(num_samples=4)]
+    run_dir = run_two_batches(model, callbacks, tmp_path, data_dir)
+    names = sorted(p.name for p in (run_dir / "samples").iterdir())
+    assert names == ["epoch_001_ema.png", "epoch_001_raw.png"]

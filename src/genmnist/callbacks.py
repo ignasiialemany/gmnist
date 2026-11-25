@@ -7,7 +7,7 @@ from typing import Any
 
 import lightning as L
 import torch
-from lightning.pytorch.callbacks import BasePredictionWriter, Callback
+from lightning.pytorch.callbacks import BasePredictionWriter, Callback, WeightAveraging
 from torch import Tensor
 from torchvision.utils import make_grid, save_image
 
@@ -31,11 +31,14 @@ def fixed_seed(seed: int, device: torch.device) -> Iterator[None]:
 
 
 class SampleGrid(Callback):
-    """Log a grid of generated images at the end of validation epochs.
+    """Log a grid of generated images after validation epochs.
 
     The grid is drawn from the same random seed every time, so successive grids show the
     same noise being turned into better images as training progresses. Grids go to the
     logger (TensorBoard) and, as PNG files, to `<run dir>/samples/`.
+
+    If the run uses a weight-averaging (EMA) callback, two grids are drawn from the same
+    noise: `raw` from the weights being trained, and `ema` from their moving average.
 
     Args:
         num_samples: images in the grid; a perfect square gives a square grid.
@@ -48,21 +51,39 @@ class SampleGrid(Callback):
         self.every_n_epochs = every_n_epochs
         self.seed = seed
 
-    def on_validation_epoch_end(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
-        if trainer.sanity_checking or (trainer.current_epoch + 1) % self.every_n_epochs != 0:
+    # `on_validation_end` runs after every callback's `on_validation_epoch_end`, so by
+    # now a weight-averaging callback has put the raw weights back into `pl_module`.
+    def on_validation_end(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
+        if trainer.sanity_checking or trainer.fast_dev_run or trainer.logger is None:
             return
-        with fixed_seed(self.seed, pl_module.device):
-            samples = pl_module.sample(self.num_samples)
-        grid = make_grid(samples.clamp(0, 1), nrow=int(self.num_samples**0.5), pad_value=0.5)
+        if (trainer.current_epoch + 1) % self.every_n_epochs != 0:
+            return
 
-        if trainer.fast_dev_run or trainer.logger is None:
-            return
-        experiment = trainer.logger.experiment
-        if hasattr(experiment, "add_image"):
-            experiment.add_image("samples", grid, global_step=trainer.global_step)
+        models = {"": pl_module}
+        averaged = self._averaged_model(trainer)
+        if averaged is not None:
+            models = {"_raw": pl_module, "_ema": averaged.eval()}
+
         out_dir = Path(trainer.log_dir) / "samples"
         out_dir.mkdir(parents=True, exist_ok=True)
-        save_image(grid, out_dir / f"epoch_{trainer.current_epoch + 1:03d}.png")
+        for suffix, model in models.items():
+            with fixed_seed(self.seed, pl_module.device), torch.no_grad():
+                samples = model.sample(self.num_samples)
+            grid = make_grid(samples.clamp(0, 1), nrow=int(self.num_samples**0.5), pad_value=0.5)
+            experiment = trainer.logger.experiment
+            if hasattr(experiment, "add_image"):
+                experiment.add_image(f"samples{suffix}", grid, global_step=trainer.global_step)
+            save_image(grid, out_dir / f"epoch_{trainer.current_epoch + 1:03d}{suffix}.png")
+
+    @staticmethod
+    def _averaged_model(trainer: L.Trainer) -> L.LightningModule | None:
+        """The averaged copy of the model kept by a WeightAveraging callback, if any."""
+        for callback in trainer.callbacks:
+            if isinstance(callback, WeightAveraging):
+                # Lightning exposes no public accessor for the averaged copy.
+                averaged = callback._average_model
+                return None if averaged is None else averaged.module
+        return None
 
 
 class SampleWriter(BasePredictionWriter):

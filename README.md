@@ -11,8 +11,8 @@ in one file, next to a note that derives it and maps every equation to its code.
 
 | Method | Status | Code | Notes |
 | --- | --- | --- | --- |
-| Variational autoencoder | done | [`models/vae.py`](src/genmnist/models/vae.py) | [`docs/vae.md`](docs/vae.md) |
-| Diffusion (DDPM, with DDIM sampling) | planned | | |
+| Variational autoencoder | trained | [`models/vae.py`](src/genmnist/models/vae.py) | [`docs/vae.md`](docs/vae.md) |
+| Diffusion (DDPM, with DDIM sampling) | implemented; full-size training run pending | [`models/ddpm.py`](src/genmnist/models/ddpm.py) | [`docs/ddpm.md`](docs/ddpm.md) |
 | Flow matching | planned | | |
 | Normalizing flow (RealNVP) | planned | | |
 
@@ -67,6 +67,7 @@ src/genmnist/
   models/      one LightningModule per method
     base.py      GenerativeModel: the shared train/val/optimiser code
     vae.py
+    ddpm.py
   nn/          plain torch networks, with no Lightning in them
   callbacks.py sample grids during training, sample files at inference
   cli.py       the `genmnist` command (LightningCLI)
@@ -98,5 +99,6 @@ uv run pytest
 ```
 
 The suite runs on CPU in a few seconds. It checks the data contract, that every model's
-`loss` and `sample` meet the interface above, and that every config in `configs/` can
-train a batch.
+`loss` and `sample` meet the interface above, that every config in `configs/` can train
+a batch, and the method-specific math that fails silently when wrong (for diffusion:
+the noise schedules and the sampler steps).

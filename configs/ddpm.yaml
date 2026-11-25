@@ -1,0 +1,66 @@
+# Denoising diffusion (DDPM training, ancestral or DDIM sampling). Notes: docs/ddpm.md
+#
+#   train:   genmnist fit     --config configs/ddpm.yaml
+#   sample:  genmnist predict --config configs/ddpm.yaml --ckpt_path runs/ddpm/version_0/checkpoints/last.ckpt
+
+seed_everything: 0
+
+model:
+  class_path: genmnist.models.DDPM
+  init_args:
+    timesteps: 1000        # T, the number of noise levels
+    schedule: linear       # linear | cosine
+    lr: 2.0e-4
+    # The next three only affect sampling: edit them and re-run `predict` on the same checkpoint.
+    sampler: ddim          # ddim | ancestral (ancestral always takes `timesteps` network calls)
+    sample_steps: 50       # network calls per sample, for ddim
+    ddim_eta: 0.0          # 0 = deterministic, 1 = as random as ancestral
+    net:
+      class_path: genmnist.nn.UNet
+      init_args:
+        channels: 64               # width at 32x32
+        channel_mults: [1, 2, 2]   # widths at 32x32, 16x16, 8x8
+        num_res_blocks: 2
+        attention: true            # self-attention at 8x8
+        dropout: 0.1
+
+data:
+  data_dir: data
+  batch_size: 128
+  num_workers: 4
+  val_size: 5000           # held out from the 60,000 training images
+  num_samples: 10000       # how many images `predict` generates
+  sample_batch_size: 500
+
+trainer:
+  max_epochs: 40
+  accelerator: auto
+  devices: 1
+  precision: 32-true
+  gradient_clip_val: 1.0
+  log_every_n_steps: 50
+  logger:
+    class_path: lightning.pytorch.loggers.TensorBoardLogger
+    init_args:
+      save_dir: runs
+      name: ddpm
+  callbacks:
+    # Keeps a moving average of the weights; validation, checkpoints and `predict` use it.
+    - class_path: lightning.pytorch.callbacks.EMAWeightAveraging
+      init_args:
+        decay: 0.999
+        use_buffers: false   # the only buffer is the fixed noise schedule
+    - class_path: lightning.pytorch.callbacks.ModelCheckpoint
+      init_args:
+        monitor: val/loss
+        mode: min
+        save_top_k: 1
+        save_last: true
+        filename: best
+    - class_path: genmnist.callbacks.SampleGrid
+      init_args:
+        num_samples: 64
+        every_n_epochs: 5
+    - class_path: genmnist.callbacks.SampleWriter
+      init_args:
+        output_dir: outputs/ddpm

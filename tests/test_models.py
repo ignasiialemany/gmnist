@@ -4,15 +4,30 @@ import pytest
 import torch
 
 from genmnist.data import IMAGE_SHAPE
-from genmnist.models import VAE, GenerativeModel
-from genmnist.nn import ConvVAENet
+from genmnist.models import DDPM, VAE, GenerativeModel
+from genmnist.nn import ConvVAENet, UNet
 
 
 def make_vae() -> VAE:
     return VAE(net=ConvVAENet(latent_dim=8, width=8))
 
 
-MODEL_FACTORIES = {"vae": make_vae}
+def make_unet() -> UNet:
+    net = UNet(channels=8, num_res_blocks=1)
+    # The output layer starts at zero, which would make every gradient behind it zero too.
+    torch.nn.init.normal_(net.out_conv.weight, std=0.1)
+    return net
+
+
+def make_ddpm() -> DDPM:
+    return DDPM(net=make_unet(), timesteps=20, sampler="ddim", sample_steps=4)
+
+
+def make_ddpm_ancestral() -> DDPM:
+    return DDPM(net=make_unet(), timesteps=20, sampler="ancestral")
+
+
+MODEL_FACTORIES = {"vae": make_vae, "ddpm": make_ddpm, "ddpm-ancestral": make_ddpm_ancestral}
 
 
 @pytest.fixture(params=MODEL_FACTORIES)
