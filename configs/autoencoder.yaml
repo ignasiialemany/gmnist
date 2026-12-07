@@ -9,6 +9,8 @@ model:
   class_path: genmnist.models.Autoencoder
   init_args:
     lr: 1.0e-3
+    # Only affects sampling: edit it and re-run `predict` on the same checkpoint.
+    per_digit: false   # false = one Gaussian for all codes | true = one Gaussian per digit
     net:
       # The VAE's network, so the two models differ only in their loss.
       class_path: genmnist.nn.ConvVAENet

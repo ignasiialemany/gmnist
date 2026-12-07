@@ -165,12 +165,59 @@ Gaussian, and the decoder was never trained on the rest. The KL term is what clo
 those gaps, by making the decoder cover the whole prior during training. Its price is
 the softer reconstructions above.
 
+### One Gaussian per digit
+
+The real codes are grouped by digit. A single Gaussian has to stretch over all ten
+groups, so most of what it draws lands between them.
+`Autoencoder` therefore also tracks a mean $m_d$ and variance $s_d^2$ for the codes of
+each digit $d$ separately, and can draw from the Gaussian of a chosen digit:
+
+$$z \sim \mathcal{N}\big(m_d,\ \mathrm{diag}\,s_d^2\big)$$
+
+![Autoencoder samples, one row per digit](images/autoencoder_per_digit.png)
+
+Each row was asked for one digit, 0 at the top to 9 at the bottom. Most samples are now
+the digit they were asked for: the 0s, 1s and 6s are clean, the 4s, 5s and 9s are rough.
+
+Three things to know about it:
+
+- **It uses the labels**, the only place in the repo that does. They never reach the
+  loss: they only decide which digit's statistics a code is counted in, so the network
+  is trained exactly as before and one checkpoint serves both ways of sampling.
+- **It is conditional generation**, which the VAE here does not do. The comparison is no
+  longer like for like: ten Gaussians and the labels, against one fixed prior and no
+  labels.
+- **No single latent dimension separates the digits.** Averaged over the dimensions, a
+  digit's codes are centred only 0.35 to 0.55 standard deviations from the centre of
+  all codes, and are 0.6 to 0.94 times as spread out. The groups only come apart across
+  all 32 dimensions together. The rough rows are the same effect within a digit: its
+  dimensions are drawn independently, though in the real codes they move together.
+
+To generate random digits this way, set `per_digit: true` in
+`configs/autoencoder.yaml` and re-run `predict` on the same checkpoint. To choose the
+digits, call `sample` with labels, which is how the figure above was made:
+
+```python
+import torch
+from genmnist.models import Autoencoder
+from genmnist.nn import ConvVAENet
+
+model = Autoencoder.load_from_checkpoint(
+    "runs/autoencoder/version_0/checkpoints/last.ckpt", net=ConvVAENet()
+)
+digits = torch.arange(10).repeat_interleave(8)  # eight 0s, eight 1s, ..., eight 9s
+images = model.sample(80, labels=digits)
+```
+
+### Where each piece is in the code
+
 | Math | Code |
 | --- | --- |
 | $z = \mu_\phi(x)$ | `Autoencoder.loss`, the line building `z` |
 | $-\log p_\theta(x \mid z)$ | `Autoencoder.loss`, `recon` |
-| running $m,\ s^2$ | `Autoencoder.loss`, the `code_mean` and `code_var` update |
+| running $m,\ s^2$ and $m_d,\ s_d^2$ | `Autoencoder._track`, called from `loss` for all codes and for each digit's |
 | $z \sim \mathcal{N}(m,\ \mathrm{diag}\,s^2)$, then decode | `Autoencoder.sample` |
+| $z \sim \mathcal{N}(m_d,\ \mathrm{diag}\,s_d^2)$, then decode | `Autoencoder.sample`, given `labels` or with `per_digit: true` |
 
 ## Reference
 

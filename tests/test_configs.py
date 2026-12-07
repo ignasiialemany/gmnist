@@ -12,7 +12,7 @@ from lightning.pytorch.loggers import TensorBoardLogger
 from genmnist.callbacks import SampleGrid, SampleWriter
 from genmnist.cli import main
 from genmnist.data import IMAGE_SHAPE, MNISTDataModule
-from genmnist.models import DDPM, VAE
+from genmnist.models import DDPM, VAE, Autoencoder
 from genmnist.nn import ConvVAENet, UNet
 
 CONFIGS = sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml"))
@@ -33,6 +33,44 @@ def test_config_trains_one_batch(config, data_dir, tmp_path):
             "--data.batch_size=8",
         ]
     )
+
+
+def test_predict_takes_per_digit_from_the_config_not_the_checkpoint(
+    tmp_path, data_dir, monkeypatch
+):
+    seen = []
+    original = Autoencoder.sample
+
+    def spy(self, n, labels=None):
+        seen.append(self.per_digit)
+        return original(self, n, labels)
+
+    monkeypatch.setattr(Autoencoder, "sample", spy)
+    common = [
+        f"--config={CONFIGS[0].parent / 'autoencoder.yaml'}",
+        "--trainer.accelerator=cpu",
+        "--trainer.enable_progress_bar=false",
+        "--trainer.callbacks=[]",  # no sample files written outside tmp_path
+        f"--data.data_dir={data_dir}",
+        "--data.num_workers=0",
+        "--data.batch_size=8",
+        "--data.num_samples=4",
+    ]
+    # Train with the default, per_digit false, so that is what the checkpoint was made with.
+    main(
+        [
+            "fit",
+            *common,
+            f"--trainer.logger.init_args.save_dir={tmp_path}",
+            "--trainer.max_epochs=1",
+            "--trainer.limit_train_batches=2",
+            "--trainer.limit_val_batches=1",
+        ]
+    )
+    checkpoint = next(tmp_path.rglob("*.ckpt"))
+
+    main(["predict", *common, f"--ckpt_path={checkpoint}", "--model.init_args.per_digit=true"])
+    assert seen == [True]
 
 
 def test_predict_writes_samples_and_grid(tmp_path, data_dir):
