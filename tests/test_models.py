@@ -4,8 +4,12 @@ import pytest
 import torch
 
 from genmnist.data import IMAGE_SHAPE
-from genmnist.models import DDPM, VAE, GenerativeModel
+from genmnist.models import DDPM, VAE, Autoencoder, GenerativeModel
 from genmnist.nn import ConvVAENet, UNet
+
+
+def make_autoencoder() -> Autoencoder:
+    return Autoencoder(net=ConvVAENet(latent_dim=8, width=8))
 
 
 def make_vae() -> VAE:
@@ -27,7 +31,12 @@ def make_ddpm_ancestral() -> DDPM:
     return DDPM(net=make_unet(), timesteps=20, sampler="ancestral")
 
 
-MODEL_FACTORIES = {"vae": make_vae, "ddpm": make_ddpm, "ddpm-ancestral": make_ddpm_ancestral}
+MODEL_FACTORIES = {
+    "autoencoder": make_autoencoder,
+    "vae": make_vae,
+    "ddpm": make_ddpm,
+    "ddpm-ancestral": make_ddpm_ancestral,
+}
 
 
 @pytest.fixture(params=MODEL_FACTORIES)
@@ -77,3 +86,35 @@ def test_vae_kl_is_zero_when_the_encoder_outputs_the_prior(images):
     torch.nn.init.zeros_(last.bias)
     _, m = model.loss(images)
     assert m["kl"].abs() < 1e-6
+
+
+def test_autoencoder_loss_has_no_randomness(images):
+    model = make_autoencoder()
+    first, _ = model.loss(images)
+    second, _ = model.loss(images)
+    # Unlike the VAE, no noise is added to the code, so the same batch gives the same loss.
+    assert torch.equal(first, second)
+
+
+def test_autoencoder_tracks_code_statistics_in_training_only(images):
+    model = make_autoencoder()
+    codes, _ = model.net.encode(images)
+
+    model.eval().loss(images)
+    assert torch.equal(model.code_mean, torch.zeros(8))
+    assert torch.equal(model.code_var, torch.ones(8))
+
+    model.train().loss(images)
+    # One update moves the statistics from their start, (0, 1), towards the batch's.
+    m = model.code_momentum
+    assert torch.allclose(model.code_mean, m * codes.mean(dim=0))
+    assert torch.allclose(model.code_var, (1 - m) + m * codes.var(dim=0, unbiased=False))
+
+
+def test_autoencoder_samples_from_the_tracked_code_statistics():
+    model = make_autoencoder().eval()
+    # With zero variance every draw is the mean code, so every sample is its decoding.
+    model.code_mean.fill_(3.0)
+    model.code_var.zero_()
+    expected = torch.sigmoid(model.net.decode(torch.full((1, 8), 3.0)))
+    assert torch.allclose(model.sample(2), expected.expand(2, -1, -1, -1))

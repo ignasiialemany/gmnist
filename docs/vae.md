@@ -126,6 +126,52 @@ it outputs their average.
 With the default config (30 epochs, about 14 minutes on an 8-core CPU), the validation
 ELBO reaches about −96 nats per image: 72 from reconstruction and 25 from the KL term.
 
+## The autoencoder baseline
+
+Code: [`src/genmnist/models/autoencoder.py`](../src/genmnist/models/autoencoder.py) ·
+config: [`configs/autoencoder.yaml`](../configs/autoencoder.yaml)
+
+Remove everything variational from the VAE and a plain autoencoder is left. The encoder
+outputs one code per image, with no variance and no noise added, and the loss is the
+reconstruction term alone:
+
+$$z = \mu_\phi(x), \qquad \mathcal{L}(x) = -\log p_\theta(x \mid z)$$
+
+It uses the same network as the VAE, taking the encoder's mean output as the code and
+ignoring the log-variance output, so the two models differ only in their loss.
+
+With nothing pulling the codes anywhere, each image gets a precise code of its own, and
+reconstruction is better than the VAE's: about 54 nats per image in validation, against
+72 for the VAE's reconstruction term. Training the VAE with `beta: 0.0` ends in the same
+place, also 54: with no KL term the encoder shrinks its noise until it is an autoencoder
+in all but name.
+
+What is lost is generation. Training never says which $z$ are valid, so there is no
+prior to draw from. The codes of the training images have per-dimension means between
+−3.4 and 2.4 and standard deviations between 1.4 and 3.1, nowhere near
+$\mathcal{N}(0, I)$. To sample at all, `Autoencoder` keeps a running mean $m$ and
+variance $s^2$ of each latent dimension during training, and draws from the Gaussian
+they define:
+
+$$z \sim \mathcal{N}\big(m,\ \mathrm{diag}\,s^2\big)$$
+
+| Autoencoder, $z$ from the Gaussian fitted to its codes | VAE, $z \sim \mathcal{N}(0, I)$ |
+| --- | --- |
+| ![Autoencoder samples](images/autoencoder.png) | ![VAE samples](images/vae.png) |
+
+The autoencoder's samples are sharp strokes that mostly do not form digits. Matching the
+centre and spread of the codes is not enough: the real codes fill only part of that
+Gaussian, and the decoder was never trained on the rest. The KL term is what closes
+those gaps, by making the decoder cover the whole prior during training. Its price is
+the softer reconstructions above.
+
+| Math | Code |
+| --- | --- |
+| $z = \mu_\phi(x)$ | `Autoencoder.loss`, the line building `z` |
+| $-\log p_\theta(x \mid z)$ | `Autoencoder.loss`, `recon` |
+| running $m,\ s^2$ | `Autoencoder.loss`, the `code_mean` and `code_var` update |
+| $z \sim \mathcal{N}(m,\ \mathrm{diag}\,s^2)$, then decode | `Autoencoder.sample` |
+
 ## Reference
 
 Kingma & Welling, *Auto-Encoding Variational Bayes*, 2013.

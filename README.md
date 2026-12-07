@@ -12,6 +12,7 @@ in one file, next to a note that derives it and maps every equation to its code.
 | Method | Status | Code | Notes |
 | --- | --- | --- | --- |
 | Variational autoencoder | trained | [`models/vae.py`](src/genmnist/models/vae.py) | [`docs/vae.md`](docs/vae.md) |
+| Autoencoder (the VAE's baseline; reconstructs, but has no prior to generate from) | trained | [`models/autoencoder.py`](src/genmnist/models/autoencoder.py) | [`docs/vae.md`](docs/vae.md#the-autoencoder-baseline) |
 | Diffusion (DDPM, with DDIM sampling) | implemented; full-size training run pending | [`models/ddpm.py`](src/genmnist/models/ddpm.py) | [`docs/ddpm.md`](docs/ddpm.md) |
 | Flow matching | planned | | |
 | Normalizing flow (RealNVP) | planned | | |
@@ -65,7 +66,8 @@ Where things end up:
 src/genmnist/
   data/        MNIST datamodule: images in [0, 1], padded to 32x32, same for every model
   models/      one LightningModule per method
-    base.py      GenerativeModel: the shared train/val/optimiser code
+    base.py         GenerativeModel: the shared train/val/optimiser code
+    autoencoder.py  the VAE's baseline: reconstruction loss only
     vae.py
     ddpm.py
   nn/          plain torch networks, with no Lightning in them
