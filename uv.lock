@@ -397,6 +397,8 @@ source = { editable = "." }
 dependencies = [
     { name = "jsonargparse", extra = ["signatures"] },
     { name = "lightning" },
+    { name = "numpy" },
+    { name = "pyyaml" },
     { name = "tensorboard" },
     { name = "torch" },
     { name = "torchvision" },
@@ -412,6 +414,8 @@ dev = [
 requires-dist = [
     { name = "jsonargparse", extras = ["signatures"] },
     { name = "lightning" },
+    { name = "numpy" },
+    { name = "pyyaml" },
     { name = "tensorboard" },
     { name = "torch" },
     { name = "torchvision" },

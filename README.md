@@ -60,6 +60,24 @@ Where things end up:
 - `outputs/<method>/`: what `predict` writes. `grid.png` is for looking at;
   `samples.pt` holds all generated images as a `uint8` tensor.
 
+Experiments that need several runs are scripts in `scripts/`. The first one trains an
+autoencoder and a VAE for each β in a grid over the latent size, 28 runs in all, then
+encodes the test set with each of them:
+
+```bash
+# train the cells that are not finished yet, four at a time (about 40 minutes on one GPU)
+uv run python scripts/vae_latent_sweep.py train
+
+# write every model's codes of the 10,000 test images, and a table of results
+uv run python scripts/vae_latent_sweep.py encode
+```
+
+- `runs/vae_sweep/<cell>/`: one ordinary training run per cell, named by latent size
+  and model: `z32_ae`, `z32_beta0.5`, ...
+- `outputs/vae_sweep/`: `latents.npz` holds the codes of every cell and the digit
+  labels; `results.csv` holds each cell's reconstruction loss, KL and number of active
+  latent dimensions.
+
 ## How the repo is organised
 
 ```
@@ -74,6 +92,8 @@ src/genmnist/
   callbacks.py sample grids during training, sample files at inference
   cli.py       the `genmnist` command (LightningCLI)
 configs/       one YAML per method
+scripts/       experiments made of several training runs
+  vae_latent_sweep.py  autoencoder and VAE over a grid of latent size and beta
 docs/          one note per method
 tests/
 ```
