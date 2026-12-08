@@ -115,6 +115,9 @@ Each is an edit to `configs/vae.yaml`.
 - **`latent_dim: 2`**: too small for good reconstructions, but shows how much the
   bottleneck matters.
 
+All three are run and measured, over a grid of β and latent size, in
+[Latent space across β and latent size](#latent-space-across-β-and-latent-size).
+
 ## What to expect
 
 VAE samples are recognisable but soft. The decoder is trained to give the most probable
@@ -223,6 +226,90 @@ images = model.sample(80, labels=digits)
 | $m,\ s^2$ and $m_d,\ s_d^2$ | `Autoencoder.measure_codes`, run after the last batch of every epoch |
 | $z \sim \mathcal{N}(m,\ \mathrm{diag}\,s^2)$, then decode | `Autoencoder.sample` |
 | $z \sim \mathcal{N}(m_d,\ \mathrm{diag}\,s_d^2)$, then decode | `Autoencoder.sample`, given `labels` or with `per_digit: true` |
+
+## Latent space across β and latent size
+
+Notebook: [`notebooks/vae_latent_space.ipynb`](../notebooks/vae_latent_space.ipynb) ·
+sweep: [`scripts/vae_latent_sweep.py`](../scripts/vae_latent_sweep.py)
+
+What does β do to the codes? The sweep trains the autoencoder and a VAE for each β in
+0.1, 0.5, 1, 4, 6 and 10, at latent sizes 2, 8, 32 and 128: 28 models with the same
+network and the same 30 epochs. The figures show the codes of test images, meaning the
+encoder's mean $\mu_\phi(x)$, coloured by digit. No model saw a label; the labels only
+choose the colours.
+
+### The digits group on their own
+
+t-SNE lays codes out in two dimensions so that codes that were neighbours stay
+neighbours. For the autoencoder at latent size 32:
+
+![t-SNE of the autoencoder's codes, coloured by digit](images/vae_tsne_autoencoder.png)
+
+Ten groups come out of a loss that only asks for the image back. Images of the same
+digit look alike, so reconstructing them well puts their codes close together. The
+groups that touch are the digits that look alike: 4 and 9, and 3, 5 and 8.
+
+### β costs sharpness long before it costs the groups
+
+The same picture for every model, with the latent size going down and β going across:
+
+![t-SNE of the codes of every model of the grid](images/vae_tsne_grid.png)
+
+The numbers of the latent size 32 row, on the test set:
+
+| | autoencoder | β = 0.1 | β = 0.5 | β = 1 | β = 4 | β = 6 | β = 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Reconstruction loss | 53.7 | 55.8 | 63.5 | 70.7 | 99.6 | 115.3 | 142.3 |
+| KL | none | 68.0 | 35.0 | 24.5 | 10.2 | 7.1 | 3.9 |
+| Dimensions in use, of 32 | 32 | 32 | 32 | 26 | 12 | 10 | 7 |
+| 5-NN digit accuracy | 97.9% | 97.6% | 97.1% | 97.3% | 95.5% | 94.6% | 90.1% |
+| Code std | 2.20 | 1.02 | 0.85 | 0.72 | 0.50 | 0.43 | 0.35 |
+| Noise std | none | 0.19 | 0.55 | 0.68 | 0.86 | 0.90 | 0.94 |
+
+- **Reconstruction loss** and **KL** are in nats per image.
+- A **dimension is in use** when its code varies across images, with a variance above
+  0.01.
+- **5-NN digit accuracy** is the share of images whose digit is the most common one
+  among the 5 images with the nearest codes. It is measured in the full latent space,
+  so it checks the picture without depending on t-SNE.
+- **Code std** is how far apart the codes of different images are, and **noise std** is
+  the $\sigma_\phi(x)$ the encoder adds around one image's code. Both are averaged over
+  the latent dimensions as a root mean square.
+
+Three things to read off:
+
+- **The groups survive a lot of β.** Through β = 6 the 5-NN accuracy stays at 94.6% or
+  above, while the reconstruction loss has already doubled, from 54 to 115. Only at
+  β = 10 do the look-alike digits start to merge.
+- **β switches dimensions off.** At β = 1 the model uses 26 of its 32 dimensions, and
+  also 26 when it is given 128. At β = 10 it uses 7.
+- **The codes shrink, the noise grows, and together they stay at 1.** Combined as
+  $\sqrt{\text{code std}^2 + \text{noise std}^2}$, the two give between 0.99 and 1.04
+  in every VAE column. The KL term holds that total at the prior's std, and β decides
+  how much of it is the image's own code and how much is noise.
+
+### β moves the codes onto the prior
+
+A t-SNE picture has no scale. At latent size 2 the autoencoder's codes are almost eight
+times wider than those of the β = 10 VAE, and their two panels above are the same width.
+So the prior cannot be drawn on that figure. The next one is the same grid in the codes'
+own units, looking along the two directions in which each model's codes spread most.
+The dashed circle holds 95% of the draws from the prior $\mathcal{N}(0, I)$. Its radius
+is 2.45, not 2: along a single axis 95% of a normal is inside ±2, but a circle has to
+hold both axes at once.
+
+![The codes of every model to scale, with the prior's 95% circle](images/vae_prior_circle_grid.png)
+
+- **The autoencoder's codes are not where the prior is.** Between 7% and 21% of them are
+  inside the circle, which is why it cannot sample from $\mathcal{N}(0, I)$.
+- **β moves the codes inside.** At latent size 32 the share goes from 69% at β = 0.1 to
+  98% at β = 10.
+- **With the noise added, the share settles at the prior's 95%.** That is the $z$ the
+  decoder is trained on, and from β = 4 up between 92% and 95% of it is inside the
+  circle, in every row. This match is what lets `sample` draw $z$ from the prior.
+- **The price of a scale is the groups.** A flat view shows two directions out of 32, so
+  digits that t-SNE pulls apart lie on top of each other here, and the dimensions that
+  β switched off are not in the picture at all.
 
 ## Reference
 
