@@ -148,12 +148,17 @@ in all but name.
 
 What is lost is generation. Training never says which $z$ are valid, so there is no
 prior to draw from. The codes of the training images have per-dimension means between
-−3.4 and 2.4 and standard deviations between 1.4 and 3.1, nowhere near
-$\mathcal{N}(0, I)$. To sample at all, `Autoencoder` keeps a running mean $m$ and
-variance $s^2$ of each latent dimension during training, and draws from the Gaussian
-they define:
+−3.6 and 2.4 and standard deviations between 1.5 and 3.1, nowhere near
+$\mathcal{N}(0, I)$. To sample at all, `Autoencoder` measures the mean $m$ and variance
+$s^2$ of each latent dimension over the codes of the training images, and draws from the
+Gaussian they define:
 
 $$z \sim \mathcal{N}\big(m,\ \mathrm{diag}\,s^2\big)$$
+
+The measurement is one pass of the training images through the encoder, with no
+gradients, and its result is saved in the checkpoint, so sampling needs no training
+data. It runs after the last batch of every epoch, not only the final one, so that
+every checkpoint carries the statistics of its own encoder.
 
 | Autoencoder, $z$ from the Gaussian fitted to its codes | VAE, $z \sim \mathcal{N}(0, I)$ |
 | --- | --- |
@@ -169,7 +174,7 @@ the softer reconstructions above.
 
 The real codes are grouped by digit. A single Gaussian has to stretch over all ten
 groups, so most of what it draws lands between them.
-`Autoencoder` therefore also tracks a mean $m_d$ and variance $s_d^2$ for the codes of
+`Autoencoder` therefore also measures a mean $m_d$ and variance $s_d^2$ for the codes of
 each digit $d$ separately, and can draw from the Gaussian of a chosen digit:
 
 $$z \sim \mathcal{N}\big(m_d,\ \mathrm{diag}\,s_d^2\big)$$
@@ -188,8 +193,8 @@ Three things to know about it:
   longer like for like: ten Gaussians and the labels, against one fixed prior and no
   labels.
 - **No single latent dimension separates the digits.** Averaged over the dimensions, a
-  digit's codes are centred only 0.35 to 0.55 standard deviations from the centre of
-  all codes, and are 0.6 to 0.94 times as spread out. The groups only come apart across
+  digit's codes are centred only 0.34 to 0.56 standard deviations from the centre of
+  all codes, and are 0.61 to 0.94 times as spread out. The groups only come apart across
   all 32 dimensions together. The rough rows are the same effect within a digit: its
   dimensions are drawn independently, though in the real codes they move together.
 
@@ -215,7 +220,7 @@ images = model.sample(80, labels=digits)
 | --- | --- |
 | $z = \mu_\phi(x)$ | `Autoencoder.loss`, the line building `z` |
 | $-\log p_\theta(x \mid z)$ | `Autoencoder.loss`, `recon` |
-| running $m,\ s^2$ and $m_d,\ s_d^2$ | `Autoencoder._track`, called from `loss` for all codes and for each digit's |
+| $m,\ s^2$ and $m_d,\ s_d^2$ | `Autoencoder.measure_codes`, run after the last batch of every epoch |
 | $z \sim \mathcal{N}(m,\ \mathrm{diag}\,s^2)$, then decode | `Autoencoder.sample` |
 | $z \sim \mathcal{N}(m_d,\ \mathrm{diag}\,s_d^2)$, then decode | `Autoencoder.sample`, given `labels` or with `per_digit: true` |
 

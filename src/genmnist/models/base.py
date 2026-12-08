@@ -2,9 +2,8 @@
 
 A method is two functions:
 
-    loss(x, labels)  how to train: a scalar to minimise, given a batch of real images
-                     and their digits, which most methods ignore
-    sample(n)        how to generate: n new images
+    loss(x)    how to train: a scalar to minimise, given a batch of real images
+    sample(n)  how to generate: n new images
 
 Everything Lightning needs (training/validation/test steps, the optimiser, the predict
 step used for generation) is written once here in terms of those two functions, so a
@@ -28,12 +27,8 @@ class GenerativeModel(L.LightningModule):
 
     # --- what a method implements -------------------------------------------------
 
-    def loss(self, x: Tensor, labels: Tensor | None = None) -> tuple[Tensor, dict[str, Tensor]]:
-        """Return the scalar training loss for a batch, plus extra metrics to log.
-
-        `labels` are the images' digits, shape (B,). Methods that do not use them ignore
-        the argument.
-        """
+    def loss(self, x: Tensor) -> tuple[Tensor, dict[str, Tensor]]:
+        """Return the scalar training loss for a batch, plus extra metrics to log."""
         raise NotImplementedError
 
     def sample(self, n: int) -> Tensor:
@@ -47,8 +42,8 @@ class GenerativeModel(L.LightningModule):
     # --- Lightning plumbing, shared by every method -------------------------------
 
     def _step(self, batch: tuple[Tensor, Tensor], stage: str) -> Tensor:
-        x, labels = batch
-        loss, metrics = self.loss(x, labels)
+        x, _labels = batch  # labels are unused until conditional generation is added
+        loss, metrics = self.loss(x)
         self.log(f"{stage}/loss", loss, prog_bar=True, batch_size=x.shape[0])
         self.log_dict({f"{stage}/{k}": v for k, v in metrics.items()}, batch_size=x.shape[0])
         return loss

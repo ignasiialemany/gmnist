@@ -31,7 +31,7 @@ class VAE(GenerativeModel):
         self.net = net
         self.beta = beta
 
-    def loss(self, x: Tensor, labels: Tensor | None = None) -> tuple[Tensor, dict[str, Tensor]]:
+    def loss(self, x: Tensor) -> tuple[Tensor, dict[str, Tensor]]:
         # Encoder: the parameters of q(z|x) = N(mean, diag(exp(logvar))).
         mean, logvar = self.net.encode(x)
 

@@ -134,7 +134,7 @@ class DDPM(GenerativeModel):
 
     # --- training ---------------------------------------------------------------------
 
-    def loss(self, x: Tensor, labels: Tensor | None = None) -> tuple[Tensor, dict[str, Tensor]]:
+    def loss(self, x: Tensor) -> tuple[Tensor, dict[str, Tensor]]:
         x0 = 2 * x - 1  # [0, 1] -> [-1, 1], centred like the noise it will be mixed with
 
         # A random noise level for each image, and the noise to add.

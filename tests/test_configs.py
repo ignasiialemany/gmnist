@@ -73,6 +73,53 @@ def test_predict_takes_per_digit_from_the_config_not_the_checkpoint(
     assert seen == [True]
 
 
+def test_checkpoints_hold_the_code_statistics_of_their_own_encoder(
+    tmp_path, data_dir, monkeypatch
+):
+    passes = []
+    original = Autoencoder.measure_codes
+
+    def spy(self, batches):
+        passes.append(list(batches))
+        original(self, passes[-1])
+
+    monkeypatch.setattr(Autoencoder, "measure_codes", spy)
+    # The config's own callbacks, so the checkpoints are saved the way a real run saves them.
+    main(
+        [
+            "fit",
+            f"--config={CONFIGS[0].parent / 'autoencoder.yaml'}",
+            f"--trainer.logger.init_args.save_dir={tmp_path}",
+            "--trainer.accelerator=cpu",
+            "--trainer.enable_progress_bar=false",
+            "--trainer.max_epochs=2",
+            "--trainer.limit_train_batches=2",
+            "--trainer.limit_val_batches=1",
+            f"--data.data_dir={data_dir}",
+            "--data.num_workers=0",
+            "--data.batch_size=8",
+        ]
+    )
+    assert [len(batches) for batches in passes] == [2, 2]  # one pass per epoch
+
+    def matches_its_encoder(checkpoint: Path, batches: list) -> bool:
+        """Does measuring `batches` again, with the saved encoder, give the saved statistics?"""
+        saved = torch.load(checkpoint)["state_dict"]
+        model = Autoencoder(net=ConvVAENet())
+        model.load_state_dict(saved)
+        original(model, batches)
+        return all(
+            torch.allclose(getattr(model, name), saved[name], atol=1e-6)
+            for name in ("code_mean", "code_var", "digit_mean", "digit_var")
+        )
+
+    # Measured any earlier than the epoch's last weight update, the statistics would
+    # belong to an encoder that has since changed.
+    checkpoints = {p.name: p for p in tmp_path.rglob("*.ckpt")}
+    assert matches_its_encoder(checkpoints["last.ckpt"], passes[1])
+    assert any(matches_its_encoder(checkpoints["best.ckpt"], batches) for batches in passes)
+
+
 def test_predict_writes_samples_and_grid(tmp_path, data_dir):
     model = VAE(net=ConvVAENet(latent_dim=8, width=8))
     dm = MNISTDataModule(data_dir=data_dir, num_workers=0, num_samples=25, sample_batch_size=10)

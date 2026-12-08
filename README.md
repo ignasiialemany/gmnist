@@ -81,9 +81,8 @@ tests/
 Every method subclasses `GenerativeModel` and implements two functions:
 
 ```python
-def loss(self, x, labels=None):
-    """x: real images in [0, 1], shape (B, 1, 32, 32). labels: their digits, shape (B,),
-    which most methods ignore. Returns (scalar loss, metrics to log)."""
+def loss(self, x):
+    """x: real images in [0, 1], shape (B, 1, 32, 32). Returns (scalar loss, metrics to log)."""
 
 
 def sample(self, n):

@@ -61,8 +61,8 @@ def labels() -> torch.Tensor:
     return torch.tensor([3, 3, 7, 7])
 
 
-def test_loss_is_a_finite_scalar_with_gradients(model, images, labels):
-    loss, metrics = model.loss(images, labels)
+def test_loss_is_a_finite_scalar_with_gradients(model, images):
+    loss, metrics = model.loss(images)
     assert loss.shape == ()
     assert torch.isfinite(loss)
     assert all(torch.isfinite(v) for v in metrics.values())
@@ -107,35 +107,34 @@ def test_autoencoder_loss_has_no_randomness(images):
     assert torch.equal(first, second)
 
 
-def test_autoencoder_tracks_code_statistics_in_training_only(images):
-    model = make_autoencoder()
-    codes, _ = model.net.encode(images)
-
-    model.eval().loss(images)
+def test_autoencoder_loss_leaves_the_code_statistics_alone(images):
+    model = make_autoencoder().train()
+    model.loss(images)
+    # Nothing is tracked while training: the statistics come from `measure_codes` alone.
     assert torch.equal(model.code_mean, torch.zeros(8))
     assert torch.equal(model.code_var, torch.ones(8))
 
-    model.train().loss(images)
-    # One update moves the statistics from their start, (0, 1), towards the batch's.
-    m = model.code_momentum
-    assert torch.allclose(model.code_mean, m * codes.mean(dim=0))
-    assert torch.allclose(model.code_var, (1 - m) + m * codes.var(dim=0))
 
-
-def test_autoencoder_tracks_each_digit_from_its_own_codes(images, labels):
+def test_autoencoder_measures_the_mean_and_variance_of_its_codes(images, labels):
     model = make_autoencoder()
     codes, _ = model.net.encode(images)
-    m = model.code_momentum
+    # Two batches of two images: the statistics are over all four codes together.
+    model.measure_codes([(images[:2], labels[:2]), (images[2:], labels[2:])])
+    assert torch.allclose(model.code_mean, codes.mean(dim=0))
+    assert torch.allclose(model.code_var, codes.var(dim=0))
 
-    model.loss(images)  # without labels, there is nothing to assign the codes to
-    assert torch.equal(model.digit_mean, torch.zeros(10, 8))
 
-    model.loss(images, labels)
-    threes, sevens = codes[:2], codes[2:]
-    assert torch.allclose(model.digit_mean[3], m * threes.mean(dim=0))
-    assert torch.allclose(model.digit_var[3], (1 - m) + m * threes.var(dim=0))
-    assert torch.allclose(model.digit_mean[7], m * sevens.mean(dim=0))
-    # Digits that were not in the batch keep their starting statistics.
+def test_autoencoder_measures_each_digit_from_its_own_codes(images):
+    model = make_autoencoder()
+    codes, _ = model.net.encode(images)
+    # The 3s and the 7s are split across the two batches.
+    model.measure_codes([(images[:2], torch.tensor([3, 7])), (images[2:], torch.tensor([7, 3]))])
+    threes, sevens = codes[[0, 3]], codes[[1, 2]]
+    assert torch.allclose(model.digit_mean[3], threes.mean(dim=0))
+    assert torch.allclose(model.digit_var[3], threes.var(dim=0))
+    assert torch.allclose(model.digit_mean[7], sevens.mean(dim=0))
+    assert torch.allclose(model.digit_var[7], sevens.var(dim=0))
+    # Digits that were not among the images keep their starting statistics.
     others = [d for d in range(10) if d not in (3, 7)]
     assert torch.equal(model.digit_mean[others], torch.zeros(8, 8))
     assert torch.equal(model.digit_var[others], torch.ones(8, 8))
@@ -143,8 +142,8 @@ def test_autoencoder_tracks_each_digit_from_its_own_codes(images, labels):
 
 def test_autoencoder_skips_a_digit_with_a_single_code(images):
     model = make_autoencoder()
-    model.loss(images, torch.tensor([3, 3, 3, 7]))
-    # One code has no variance to measure, so digit 7 is left for a later batch.
+    model.measure_codes([(images, torch.tensor([3, 3, 3, 7]))])
+    # One code has no variance to measure, so digit 7 keeps its starting statistics.
     assert torch.equal(model.digit_mean[7], torch.zeros(8))
     assert torch.equal(model.digit_var[7], torch.ones(8))
     assert not torch.equal(model.digit_mean[3], torch.zeros(8))
@@ -155,7 +154,7 @@ def decode_constant_code(model: Autoencoder, value: float) -> torch.Tensor:
     return torch.sigmoid(model.net.decode(torch.full((1, 8), value)))[0]
 
 
-def test_autoencoder_samples_from_the_tracked_code_statistics():
+def test_autoencoder_samples_from_the_measured_code_statistics():
     model = make_autoencoder().eval()
     # With zero variance every draw is the mean code, so every sample is its decoding.
     model.code_mean.fill_(3.0)
