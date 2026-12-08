@@ -13,6 +13,10 @@ again. `encode` puts the 10,000 test images through each trained model and write
 
     outputs/vae_sweep/latents.npz    the code of every image, per cell, and the digit labels
     outputs/vae_sweep/results.csv    per cell: reconstruction loss, KL, active dimensions
+
+In `latents.npz` the array `<cell>` holds the codes, shape (10000, latent_dim). For a VAE
+that is the centre of each image's q(z|x), and `<cell>_std` holds the standard deviation
+of the noise its encoder adds around that centre, in the same shape.
 """
 
 import argparse
@@ -158,20 +162,27 @@ def count_active_dims(codes: Tensor, threshold: float = 0.01) -> int:
 @torch.no_grad()
 def encode_cell(
     model: GenerativeModel, batches: Sequence[tuple[Tensor, Tensor]]
-) -> tuple[Tensor, dict[str, float]]:
-    """The code of every image, and the model's loss terms averaged over the images."""
+) -> tuple[Tensor, Tensor, dict[str, float]]:
+    """The code of every image, the noise std around it, and the model's averaged loss terms.
+
+    The noise std only means something for a VAE: the autoencoder never trains that output.
+    """
     torch.manual_seed(0)  # the VAE's loss draws z at random; fixed, so the numbers repeat
-    codes, totals, num_images = [], {}, 0
+    codes, noise_stds, totals, num_images = [], [], {}, 0
     for x, _ in batches:
         x = x.to(model.device)
-        # The encoder's mean: the autoencoder's code, and the centre of the VAE's q(z|x).
-        codes.append(model.net.encode(x)[0].cpu())
+        # The encoder's mean is the autoencoder's code, and the centre of the VAE's q(z|x).
+        # Its log-variance gives the std of the noise the VAE adds: z = mean + std * noise.
+        mean, logvar = model.net.encode(x)
+        codes.append(mean.cpu())
+        noise_stds.append(torch.exp(0.5 * logvar).cpu())
         # The same terms training logs: `recon`, and `kl` for the VAE.
         _, metrics = model.loss(x)
         for name, value in metrics.items():
             totals[name] = totals.get(name, 0.0) + value.item() * len(x)
         num_images += len(x)
-    return torch.cat(codes), {name: total / num_images for name, total in totals.items()}
+    metrics = {name: total / num_images for name, total in totals.items()}
+    return torch.cat(codes), torch.cat(noise_stds), metrics
 
 
 def encode(
@@ -194,8 +205,10 @@ def encode(
     latents, rows = {"labels": labels.numpy()}, []
     for cell in cells:
         model = load_model(cell, cell.run_dir(runs_dir)).to(device).eval()
-        codes, metrics = encode_cell(model, batches)
+        codes, noise_std, metrics = encode_cell(model, batches)
         latents[cell.name] = codes.numpy()
+        if cell.beta is not None:
+            latents[f"{cell.name}_std"] = noise_std.numpy()
         rows.append(
             {
                 "cell": cell.name,

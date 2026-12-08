@@ -74,9 +74,9 @@ uv run python scripts/vae_latent_sweep.py encode
 
 - `runs/vae_sweep/<cell>/`: one ordinary training run per cell, named by latent size
   and model: `z32_ae`, `z32_beta0.5`, ...
-- `outputs/vae_sweep/`: `latents.npz` holds the codes of every cell and the digit
-  labels; `results.csv` holds each cell's reconstruction loss, KL and number of active
-  latent dimensions.
+- `outputs/vae_sweep/`: `latents.npz` holds the codes of every cell, the size of the
+  noise each VAE adds around them, and the digit labels; `results.csv` holds each cell's
+  reconstruction loss, KL and number of active latent dimensions.
 
 ## How the repo is organised
 

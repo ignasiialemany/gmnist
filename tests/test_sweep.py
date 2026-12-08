@@ -7,6 +7,9 @@ import yaml
 
 import vae_latent_sweep as sweep
 from genmnist.cli import main
+from genmnist.data import IMAGE_SHAPE
+from genmnist.models import VAE
+from genmnist.nn import ConvVAENet
 from vae_latent_sweep import BETAS, CELLS, LATENT_DIMS, Cell, count_active_dims
 
 
@@ -73,6 +76,19 @@ def test_a_failed_run_is_not_marked_finished_and_starts_from_an_empty_folder(tmp
     with pytest.raises(SystemExit, match="z2_ae"):
         sweep.train([cell], jobs=1, runs_dir=tmp_path)
     assert not (cell.run_dir(tmp_path) / sweep.FINISHED).exists()
+
+
+def test_encode_cell_returns_the_codes_and_the_noise_around_them():
+    torch.manual_seed(0)
+    model = VAE(net=ConvVAENet(latent_dim=3, width=8)).eval()
+    generator = torch.Generator().manual_seed(0)
+    batches = [(torch.rand(4, *IMAGE_SHAPE, generator=generator), torch.zeros(4)) for _ in range(2)]
+
+    codes, noise_std, metrics = sweep.encode_cell(model, batches)
+    mean, logvar = model.net.encode(torch.cat([x for x, _ in batches]))
+    assert torch.allclose(codes, mean, atol=1e-6)  # the centre of q(z|x), for all 8 images
+    assert torch.allclose(noise_std, logvar.exp().sqrt(), atol=1e-6)
+    assert set(metrics) >= {"recon", "kl"}
 
 
 def test_count_active_dims():
