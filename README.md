@@ -78,6 +78,20 @@ uv run python scripts/vae_latent_sweep.py encode
   noise each VAE adds around them, and the digit labels; `results.csv` holds each cell's
   reconstruction loss, KL and number of active latent dimensions.
 
+A notebook draws the figures of the latent-space section of [`docs/vae.md`](docs/vae.md)
+from those two files. It needs no GPU:
+
+```bash
+uv run jupyter nbconvert --to notebook --execute --inplace \
+  --ExecutePreprocessor.record_timing=False notebooks/vae_latent_space.ipynb
+```
+
+The first run computes a t-SNE layout for each of the 28 models, which takes about 5
+minutes on 8 CPU cores, and caches them in `outputs/vae_sweep/tsne.npz`; after that it
+takes seconds. Each run rewrites that section's three figures in `docs/images/`. With
+the timing flag off the notebook file holds no timestamps, so a run that changes no
+figure changes no file.
+
 ## How the repo is organised
 
 ```
@@ -94,6 +108,8 @@ src/genmnist/
 configs/       one YAML per method
 scripts/       experiments made of several training runs
   vae_latent_sweep.py  autoencoder and VAE over a grid of latent size and beta
+notebooks/     figures and analysis, drawn from the files the scripts write
+  vae_latent_space.ipynb  the sweep's codes: t-SNE by digit, and to scale against the prior
 docs/          one note per method
 tests/
 ```

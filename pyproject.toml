@@ -22,6 +22,17 @@ dev = [
     "pytest",
     "ruff",
 ]
+# What the notebooks need on top of the training package.
+analysis = [
+    "scikit-learn",
+    "matplotlib",
+    "pillow",
+    "ipykernel",
+    "nbconvert",
+]
+
+[tool.uv]
+default-groups = ["dev", "analysis"]
 
 [build-system]
 requires = ["hatchling"]
