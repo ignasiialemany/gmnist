@@ -148,12 +148,17 @@ in all but name.
 
 What is lost is generation. Training never says which $z$ are valid, so there is no
 prior to draw from. The codes of the training images have per-dimension means between
-−3.4 and 2.4 and standard deviations between 1.4 and 3.1, nowhere near
-$\mathcal{N}(0, I)$. To sample at all, `Autoencoder` keeps a running mean $m$ and
-variance $s^2$ of each latent dimension during training, and draws from the Gaussian
-they define:
+−3.6 and 2.4 and standard deviations between 1.5 and 3.1, nowhere near
+$\mathcal{N}(0, I)$. To sample at all, `Autoencoder` measures the mean $m$ and variance
+$s^2$ of each latent dimension over the codes of the training images, and draws from the
+Gaussian they define:
 
 $$z \sim \mathcal{N}\big(m,\ \mathrm{diag}\,s^2\big)$$
+
+The measurement is one pass of the training images through the encoder, with no
+gradients, and its result is saved in the checkpoint, so sampling needs no training
+data. It runs after the last batch of every epoch, not only the final one, so that
+every checkpoint carries the statistics of its own encoder.
 
 | Autoencoder, $z$ from the Gaussian fitted to its codes | VAE, $z \sim \mathcal{N}(0, I)$ |
 | --- | --- |
@@ -165,12 +170,59 @@ Gaussian, and the decoder was never trained on the rest. The KL term is what clo
 those gaps, by making the decoder cover the whole prior during training. Its price is
 the softer reconstructions above.
 
+### One Gaussian per digit
+
+The real codes are grouped by digit. A single Gaussian has to stretch over all ten
+groups, so most of what it draws lands between them.
+`Autoencoder` therefore also measures a mean $m_d$ and variance $s_d^2$ for the codes of
+each digit $d$ separately, and can draw from the Gaussian of a chosen digit:
+
+$$z \sim \mathcal{N}\big(m_d,\ \mathrm{diag}\,s_d^2\big)$$
+
+![Autoencoder samples, one row per digit](images/autoencoder_per_digit.png)
+
+Each row was asked for one digit, 0 at the top to 9 at the bottom. Most samples are now
+the digit they were asked for: the 0s, 1s and 6s are clean, the 4s, 5s and 9s are rough.
+
+Three things to know about it:
+
+- **It uses the labels**, the only place in the repo that does. They never reach the
+  loss: they only decide which digit's statistics a code is counted in, so the network
+  is trained exactly as before and one checkpoint serves both ways of sampling.
+- **It is conditional generation**, which the VAE here does not do. The comparison is no
+  longer like for like: ten Gaussians and the labels, against one fixed prior and no
+  labels.
+- **No single latent dimension separates the digits.** Averaged over the dimensions, a
+  digit's codes are centred only 0.34 to 0.56 standard deviations from the centre of
+  all codes, and are 0.61 to 0.94 times as spread out. The groups only come apart across
+  all 32 dimensions together. The rough rows are the same effect within a digit: its
+  dimensions are drawn independently, though in the real codes they move together.
+
+To generate random digits this way, set `per_digit: true` in
+`configs/autoencoder.yaml` and re-run `predict` on the same checkpoint. To choose the
+digits, call `sample` with labels, which is how the figure above was made:
+
+```python
+import torch
+from genmnist.models import Autoencoder
+from genmnist.nn import ConvVAENet
+
+model = Autoencoder.load_from_checkpoint(
+    "runs/autoencoder/version_0/checkpoints/last.ckpt", net=ConvVAENet()
+)
+digits = torch.arange(10).repeat_interleave(8)  # eight 0s, eight 1s, ..., eight 9s
+images = model.sample(80, labels=digits)
+```
+
+### Where each piece is in the code
+
 | Math | Code |
 | --- | --- |
 | $z = \mu_\phi(x)$ | `Autoencoder.loss`, the line building `z` |
 | $-\log p_\theta(x \mid z)$ | `Autoencoder.loss`, `recon` |
-| running $m,\ s^2$ | `Autoencoder.loss`, the `code_mean` and `code_var` update |
+| $m,\ s^2$ and $m_d,\ s_d^2$ | `Autoencoder.measure_codes`, run after the last batch of every epoch |
 | $z \sim \mathcal{N}(m,\ \mathrm{diag}\,s^2)$, then decode | `Autoencoder.sample` |
+| $z \sim \mathcal{N}(m_d,\ \mathrm{diag}\,s_d^2)$, then decode | `Autoencoder.sample`, given `labels` or with `per_digit: true` |
 
 ## Reference
 

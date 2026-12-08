@@ -12,7 +12,7 @@ from lightning.pytorch.loggers import TensorBoardLogger
 from genmnist.callbacks import SampleGrid, SampleWriter
 from genmnist.cli import main
 from genmnist.data import IMAGE_SHAPE, MNISTDataModule
-from genmnist.models import DDPM, VAE
+from genmnist.models import DDPM, VAE, Autoencoder
 from genmnist.nn import ConvVAENet, UNet
 
 CONFIGS = sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml"))
@@ -33,6 +33,91 @@ def test_config_trains_one_batch(config, data_dir, tmp_path):
             "--data.batch_size=8",
         ]
     )
+
+
+def test_predict_takes_per_digit_from_the_config_not_the_checkpoint(
+    tmp_path, data_dir, monkeypatch
+):
+    seen = []
+    original = Autoencoder.sample
+
+    def spy(self, n, labels=None):
+        seen.append(self.per_digit)
+        return original(self, n, labels)
+
+    monkeypatch.setattr(Autoencoder, "sample", spy)
+    common = [
+        f"--config={CONFIGS[0].parent / 'autoencoder.yaml'}",
+        "--trainer.accelerator=cpu",
+        "--trainer.enable_progress_bar=false",
+        "--trainer.callbacks=[]",  # no sample files written outside tmp_path
+        f"--data.data_dir={data_dir}",
+        "--data.num_workers=0",
+        "--data.batch_size=8",
+        "--data.num_samples=4",
+    ]
+    # Train with the default, per_digit false, so that is what the checkpoint was made with.
+    main(
+        [
+            "fit",
+            *common,
+            f"--trainer.logger.init_args.save_dir={tmp_path}",
+            "--trainer.max_epochs=1",
+            "--trainer.limit_train_batches=2",
+            "--trainer.limit_val_batches=1",
+        ]
+    )
+    checkpoint = next(tmp_path.rglob("*.ckpt"))
+
+    main(["predict", *common, f"--ckpt_path={checkpoint}", "--model.init_args.per_digit=true"])
+    assert seen == [True]
+
+
+def test_checkpoints_hold_the_code_statistics_of_their_own_encoder(
+    tmp_path, data_dir, monkeypatch
+):
+    passes = []
+    original = Autoencoder.measure_codes
+
+    def spy(self, batches):
+        passes.append(list(batches))
+        original(self, passes[-1])
+
+    monkeypatch.setattr(Autoencoder, "measure_codes", spy)
+    # The config's own callbacks, so the checkpoints are saved the way a real run saves them.
+    main(
+        [
+            "fit",
+            f"--config={CONFIGS[0].parent / 'autoencoder.yaml'}",
+            f"--trainer.logger.init_args.save_dir={tmp_path}",
+            "--trainer.accelerator=cpu",
+            "--trainer.enable_progress_bar=false",
+            "--trainer.max_epochs=2",
+            "--trainer.limit_train_batches=2",
+            "--trainer.limit_val_batches=1",
+            f"--data.data_dir={data_dir}",
+            "--data.num_workers=0",
+            "--data.batch_size=8",
+        ]
+    )
+    assert [len(batches) for batches in passes] == [2, 2]  # one pass per epoch
+
+    def matches_its_encoder(checkpoint: Path, batches: list) -> bool:
+        """Does measuring `batches` again, with the saved encoder, give the saved statistics?"""
+        saved = torch.load(checkpoint)["state_dict"]
+        model = Autoencoder(net=ConvVAENet())
+        model.load_state_dict(saved)
+        original(model, batches)
+        return all(
+            torch.allclose(getattr(model, name), saved[name], atol=1e-6)
+            for name in ("code_mean", "code_var", "digit_mean", "digit_var")
+        )
+
+    # Measured any earlier than the epoch's last weight update, the statistics would
+    # belong to an encoder that has since changed.
+    checkpoints = {p.name: p for p in tmp_path.rglob("*.ckpt")}
+    assert matches_its_encoder(checkpoints["last.ckpt"], passes[1])
+    assert any(matches_its_encoder(checkpoints["best.ckpt"], batches) for batches in passes)
 
 
 def test_predict_writes_samples_and_grid(tmp_path, data_dir):
