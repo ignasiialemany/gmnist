@@ -78,6 +78,18 @@ uv run python scripts/vae_latent_sweep.py encode
   noise each VAE adds around them, and the digit labels; `results.csv` holds each cell's
   reconstruction loss, KL and number of active latent dimensions.
 
+A second script reads the same trained models and writes what the figures of the VAE
+notes are drawn from:
+
+```bash
+uv run python scripts/vae_theory_data.py
+```
+
+- `outputs/vae_sweep/curves.npz`: the loss terms each run logged while it trained.
+- `outputs/vae_sweep/images.npz`: for each cell, reconstructions of one test image per
+  digit, generated samples, images decoded along the line between two codes, and for
+  latent size 2 the whole latent plane decoded on a grid.
+
 ## How the repo is organised
 
 ```
@@ -94,6 +106,7 @@ src/genmnist/
 configs/       one YAML per method
 scripts/       experiments made of several training runs
   vae_latent_sweep.py  autoencoder and VAE over a grid of latent size and beta
+  vae_theory_data.py   loss curves and decoded images of that grid, for the figures
 docs/          one note per method
 tests/
 ```
