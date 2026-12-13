@@ -90,6 +90,16 @@ uv run python scripts/vae_theory_data.py
   digit, generated samples, images decoded along the line between two codes, and for
   latent size 2 the whole latent plane decoded on a grid.
 
+[`notebooks/vae_theory.ipynb`](notebooks/vae_theory.ipynb) goes from the theory of the VAE
+to these runs: it derives the ELBO and the loss step by step, and after each piece
+measures the same thing in the trained models. It reads the files the two scripts write,
+loads a few of the trained models, and runs on a CPU in about a minute:
+
+```bash
+uv run jupyter nbconvert --to notebook --execute --inplace \
+  --ExecutePreprocessor.record_timing=False notebooks/vae_theory.ipynb
+```
+
 ## How the repo is organised
 
 ```
@@ -107,6 +117,8 @@ configs/       one YAML per method
 scripts/       experiments made of several training runs
   vae_latent_sweep.py  autoencoder and VAE over a grid of latent size and beta
   vae_theory_data.py   loss curves and decoded images of that grid, for the figures
+notebooks/     theory and figures, drawn from the files the scripts write
+  vae_theory.ipynb     the VAE from its probability model to the trained runs
 docs/          one note per method
 tests/
 ```
